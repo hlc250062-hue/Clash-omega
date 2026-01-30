@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Clash Omega: Definitive Edition</title>
+    <style>
+        :root { --gold: #f1c40f; --purple: #9b59b6; --blue: #3498db; --red: #e74c3c; --bg: #1a1a1d; --grass: #27ae60; }
+        body { margin: 0; background: var(--bg); font-family: 'Segoe UI', sans-serif; color: white; display: flex; flex-direction: column; align-items: center; overflow-x: hidden; }
+        
+        /* Dashboard */
+        #main-menu { width: 480px; padding: 20px; text-align: center; background: #1e272e; border-radius: 0 0 20px 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.8); border: 1px solid #333; }
+        .currency-hub { display: flex; justify-content: space-around; background: #2f3542; padding: 12px; border-radius: 12px; margin: 15px 0; border: 1px solid var(--gold); font-weight: bold; }
+        
+        #daily-banner { background: linear-gradient(45deg, #d35400, #f1c40f); padding: 15px; border-radius: 10px; margin-bottom: 15px; cursor: pointer; border: 2px solid #fff; animation: pulse 2s infinite; }
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.02); } 100% { transform: scale(1); } }
+
+        /* Gacha Tabs */
+        .tabs { display: flex; gap: 5px; margin-bottom: 10px; }
+        .tab { flex: 1; padding: 12px; background: #57606f; cursor: pointer; border-radius: 8px; font-weight: bold; transition: 0.2s; font-size: 13px; }
+        .tab.active { background: var(--gold); color: #111; }
+        .altar-box { background: #2f3542; padding: 20px; border-radius: 12px; border: 1px solid #444; }
+
+        /* Battle View */
+        #game-view { display: none; padding: 10px; text-align: center; }
+        canvas { background: var(--grass); border: 6px solid #3e2723; border-radius: 15px; cursor: crosshair; box-shadow: 0 0 40px rgba(0,0,0,0.5); }
+        .hud { width: 460px; display: flex; justify-content: space-between; font-weight: bold; margin-bottom: 8px; color: var(--gold); }
+        .hand { display: flex; gap: 8px; margin-top: 15px; justify-content: center; }
+
+        /* Card Visuals */
+        .card { width: 90px; height: 120px; background: #eee; color: #111; border-radius: 10px; position: relative; font-size: 11px; text-align: center; border: 3px solid #7f8c8d; transition: 0.2s; cursor: pointer; }
+        .card:hover { transform: translateY(-8px); }
+        .card.selected { border-color: #2ecc71; box-shadow: 0 0 20px #2ecc71; }
+        .cost-icon { position: absolute; top: -10px; left: -10px; background: var(--purple); color: white; width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; border: 2px solid #fff; }
+
+        /* Rarity Borders */
+        .r0 { border-color: #95a5a6; } .r1 { border-color: #f1c40f; } .r2 { border-color: #9b59b6; }
+        .r3 { border-color: #3498db; } .r4 { border-color: #e74c3c; } .r5 { border-color: #00ffff; box-shadow: 0 0 10px #00ffff; }
+
+        button { padding: 12px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; transition: 0.2s; }
+        .btn-battle { background: #2ecc71; color: white; width: 100%; font-size: 22px; margin-top: 15px; border-bottom: 4px solid #27ae60; }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+<div id="main-menu">
+    <h1 style="color: var(--gold); text-shadow: 2px 2px #000; margin: 0;">CLASH OMEGA</h1>
+    
+    <div id="daily-banner" class="hidden" onclick="claimDaily()">
+        <h3 style="margin:0;">🎁 DAILY REWARD READY!</h3>
+        <small>Current Streak: <span id="streak-count">0</span> Days</small>
+    </div>
+
+    <div class="currency-hub">
+        <div>🪙 Coins: <span id="coin-val">0</span></div>
+        <div>🃏 Cards: <span id="coll-val">0</span>/36</div>
+    </div>
+
+    <div class="tabs">
+        <div class="tab active" onclick="switchTab('units')">TROOPS</div>
+        <div class="tab" onclick="switchTab('spells')">SPELLS</div>
+        <div class="tab" onclick="switchTab('towers')">TOWER SKINS</div>
+    </div>
+
+    <div class="altar-box">
+        <h3 id="altar-title" style="margin-top:0;">TROOP ALTAR</h3>
+        <button onclick="roll()" style="background: var(--gold); width: 100%; color: #000;">SUMMON (50 Coins)</button>
+    </div>
+
+    <div style="margin-top: 15px;">
+        <select id="diff-select" style="width: 100%; padding: 12px; border-radius: 8px; background: #2f3542; color: white; border: 1px solid #444;">
+            <option value="weak">WEAK AI (50 Reward)</option>
+            <option value="normal" selected>NORMAL AI (100 Reward)</option>
+            <option value="hard">HARD AI (150 Reward)</option>
+            <option value="extreme">EXTREME AI (200 Reward)</option>
+        </select>
+        <button class="btn-battle" onclick="startBattle()">BATTLE</button>
+    </div>
+</div>
+
+<div id="game-view">
+    <div class="hud">
+        <span id="elixir-count">ELIXIR: 5</span>
+        <span id="diff-label">NORMAL</span>
+    </div>
+    <canvas id="arena" width="460" height="520"></canvas>
+    <div id="hand-display" class="hand"></div>
+</div>
+
+<script>
+// --- DATABASE ---
+const DB = {
+    units: [
+        {n:"Skeletons", c:2, hp:100, d:25, s:1.5, r:0, ab:"Swarm"},
+        {n:"Knight", c:3, hp:500, d:40, s:1, r:1, ab:"Shield"},
+        {n:"Giant", c:5, hp:1400, d:30, s:0.6, r:2, ab:"Tank"},
+        {n:"Bandit", c:4, hp:450, d:90, s:2.5, r:3, ab:"Dash"},
+        {n:"Vampire", c:6, hp:700, d:65, s:1.2, r:4, ab:"Life Steal"},
+        {n:"Solaris", c:9, hp:1100, d:200, s:1.1, r:5, ab:"God Beam"}
+    ],
+    spells: [
+        {n:"Zap", c:2, rad:50, dmg:100, delay:0, r:0},
+        {n:"Fireball", c:4, rad:80, dmg:350, delay:25, r:1},
+        {n:"Freeze", c:4, rad:90, dmg:0, delay:15, r:2, frz:180},
+        {n:"Log", c:2, rad:40, dmg:150, delay:5, r:3},
+        {n:"Meteor", c:7, rad:110, dmg:700, delay:45, r:4},
+        {n:"Nuke", c:10, rad:220, dmg:2500, delay:90, r:5}
+    ],
+    towers: [{n:"Classic", r:0}, {n:"Guard", r:1}, {n:"Tesla", r:2}, {n:"Frost", r:3}, {n:"Inferno", r:4}, {n:"Divine", r:5}]
+};
+
+const RARITY_COLORS = ['#95a5a6', '#f1c40f', '#9b59b6', '#3498db', '#e74c3c', '#00ffff'];
+
+// --- PERSISTENCE ---
+let activeTab = 'units';
+let user = JSON.parse(localStorage.getItem('omega_final_v5')) || {
+    coins: 250, units: [0, 1], spells: [0], towers: [0], lastDaily: 0, streak: 0
+};
+
+function save() {
+    localStorage.setItem('omega_final_v5', JSON.stringify(user));
+    document.getElementById('coin-val').innerText = user.coins;
+    document.getElementById('coll-val').innerText = user.units.length + user.spells.length;
+    checkDaily();
+}
+
+function checkDaily() {
+    const now = Date.now();
+    const banner = document.getElementById('daily-banner');
+    if (now - user.lastDaily > 86400000) {
+        if (now - user.lastDaily > 172800000) user.streak = 0;
+        banner.classList.remove('hidden');
+        document.getElementById('streak-count').innerText = user.streak + 1;
+    } else banner.classList.add('hidden');
+}
+
+function claimDaily() {
+    user.streak++;
+    let r = Math.min(user.streak * 100, 500);
+    user.coins += r;
+    user.lastDaily = Date.now();
+    alert(`💰 +${r} Coins!`);
+    save();
+}
+
+function switchTab(t) {
+    activeTab = t;
+    document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
+    event.target.classList.add('active');
+    document.getElementById('altar-title').innerText = t.toUpperCase() + " ALTAR";
+}
+
+function roll() {
+    if(user.coins < 50) return alert("Need 50 Coins!");
+    user.coins -= 50;
+    let r = Math.floor(Math.random() * 6);
+    if(!user[activeTab].includes(r)) user[activeTab].push(r);
+    alert(`UNLOCKED: ${DB[activeTab][r].n}!`);
+    save();
+}
+
+// --- ENGINE ---
+const canvas = document.getElementById('arena');
+const ctx = canvas.getContext('2d');
+let game = { running: false, elixir: 5, hand: [], selected: null, entities: [], vfx: [], botT: 0, reward: 100 };
+
+function startBattle() {
+    if(user.units.length < 2) return alert("Unlock more units first!");
+    game.reward = {weak:50, normal:100, hard:150, extreme:200}[document.getElementById('diff-select').value];
+    document.getElementById('main-menu').style.display = 'none';
+    document.getElementById('game-view').style.display = 'block';
+    game.running = true;
+    game.entities = [];
+    game.vfx = [];
+    // Towers
+    for(let i=0; i<3; i++) {
+        game.entities.push({type:'tower', x: 90 + i*140, y: 450, hp: 2500, max: 2500, team: 1});
+        game.entities.push({type:'tower', x: 90 + i*140, y: 70, hp: 2500, max: 2500, team: 2});
+    }
+    game.hand = Array(4).fill(0).map(() => drawCard());
+    renderHand();
+    loop();
+}
+
+function drawCard() {
+    let type = Math.random() > 0.3 ? 'units' : 'spells';
+    let pool = user[type];
+    let idx = pool[Math.floor(Math.random() * pool.length)];
+    return { ...DB[type][idx], type };
+}
+
+function renderHand() {
+    const container = document.getElementById('hand-display');
+    container.innerHTML = '';
+    game.hand.forEach((c, i) => {
+        const div = document.createElement('div');
+        div.className = `card r${c.r} ${game.selected === i ? 'selected' : ''}`;
+        div.innerHTML = `<div class="cost-icon">${c.c}</div><br><b>${c.n}</b><br><small>${c.type.toUpperCase()}</small>`;
+        div.onclick = () => { game.selected = i; renderHand(); };
+        container.appendChild(div);
+    });
+}
+
+canvas.addEventListener('mousedown', (e) => {
+    if (game.selected === null) return;
+    const card = game.hand[game.selected];
+    if (game.elixir < card.c) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left, y = e.clientY - rect.top;
+
+    if(card.type === 'units' && y > 260) {
+        game.entities.push({...card, x, y, team: 1, curHp: card.hp, maxHp: card.hp, fz: 0});
+        game.elixir -= card.c;
+        game.hand[game.selected] = drawCard();
+        game.selected = null; renderHand();
+    } else if(card.type === 'spells') {
+        game.vfx.push({type:'spell-launch', x, y, r: card.rad, timer: card.delay, dmg: card.dmg, frz: card.frz || 0});
+        game.elixir -= card.c;
+        game.hand[game.selected] = drawCard();
+        game.selected = null; renderHand();
+    }
+});
+
+function loop() {
+    if(!game.running) return;
+    ctx.clearRect(0,0,460,520);
+    game.elixir = Math.min(10, game.elixir + 0.015);
+    document.getElementById('elixir-count').innerText = "ELIXIR: " + Math.floor(game.elixir);
+
+    // River
+    ctx.fillStyle = "#2980b9"; ctx.fillRect(0, 255, 460, 15);
+
+    // Vfx
+    game.vfx.forEach((v, i) => {
+        if(v.type === 'spell-launch') {
+            v.timer--;
+            ctx.strokeStyle = "white"; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.arc(v.x, v.y, v.r * (v.timer/10 + 1), 0, Math.PI*2); ctx.stroke();
+            if(v.timer <= 0) {
+                game.entities.forEach(e => {
+                    if(Math.hypot(e.x-v.x, e.y-v.y) < v.r) {
+                        e.hp !== undefined ? e.hp -= v.dmg : e.curHp -= v.dmg;
+                        if(v.frz > 0) e.fz = v.frz;
+                    }
+                });
+                game.vfx.splice(i, 1);
+            }
+        }
+    });
+
+    // Entities
+    game.entities.forEach((e, i) => {
+        if((e.hp !== undefined && e.hp <= 0) || (e.curHp !== undefined && e.curHp <= 0)) {
+            return game.entities.splice(i, 1);
+        }
+
+        if(e.type === 'tower') {
+            ctx.fillStyle = e.team === 1 ? '#3498db' : '#e74c3c';
+            ctx.fillRect(e.x-25, e.y-25, 50, 50);
+        } else {
+            // Unit AI
+            if(e.fz > 0) { e.fz--; } else {
+                let target = game.entities.filter(o => o.team !== e.team)
+                    .sort((a,b) => Math.hypot(a.x-e.x, a.y-e.y) - Math.hypot(b.x-e.x, b.y-e.y))[0];
+                
+                if(target) {
+                    let dist = Math.hypot(target.x-e.x, target.y-e.y);
+                    if(dist > 35) {
+                        e.x += (target.x-e.x)/dist * e.s;
+                        e.y += (target.y-e.y)/dist * e.s;
+                    } else {
+                        target.hp !== undefined ? target.hp -= e.d/60 : target.curHp -= e.d/60;
+                        if(e.ab === "Life Steal") e.curHp = Math.min(e.maxHp, e.curHp + 0.1);
+                    }
+                }
+            }
+            ctx.fillStyle = RARITY_COLORS[e.r];
+            ctx.beginPath(); ctx.arc(e.x, e.y, 12, 0, Math.PI*2); ctx.fill();
+        }
+
+        // Health Bars
+        let pct = e.hp !== undefined ? e.hp/e.max : e.curHp/e.maxHp;
+        ctx.fillStyle = "black"; ctx.fillRect(e.x-20, e.y-35, 40, 5);
+        ctx.fillStyle = e.team === 1 ? "#2ecc71" : "#e74c3c"; ctx.fillRect(e.x-20, e.y-35, 40*pct, 5);
+    });
+
+    // Bot AI
+    game.botT++;
+    let rate = {weak:180, normal:110, hard:70, extreme:35}[document.getElementById('diff-select').value];
+    if(game.botT > rate) {
+        let r = Math.floor(Math.random()*6);
+        game.entities.push({...DB.units[r], x: Math.random()*400+30, y: 50, team: 2, curHp: DB.units[r].hp, maxHp: DB.units[r].hp, fz: 0});
+        game.botT = 0;
+    }
+
+    // Win Check
+    if(game.entities.filter(e => e.type === 'tower' && e.team === 2).length === 0) {
+        alert("VICTORY! +" + game.reward + " Coins");
+        user.coins += game.reward; save(); location.reload();
+    } else if(game.entities.filter(e => e.type === 'tower' && e.team === 1).length === 0) {
+        alert("DEFEAT!"); location.reload();
+    }
+
+    requestAnimationFrame(loop);
+}
+
+save();
+</script>
+</body>
+</html>
